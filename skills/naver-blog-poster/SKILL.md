@@ -9,10 +9,10 @@ description: Create, migrate, or edit the user's Naver blog posts with their sav
 
 ## 기준과 도구
 
-작업 전에 [형식 기준서](/Users/danny/Documents/PARA/Resource/seomachine-ai-blog/context/naver-reading-format.md)를 읽는다. 기준서는 원본이며 같은 규칙을 별도로 복제하지 않는다.
+작업 전에 [형식 기준서](~/Documents/PARA/Resource/seomachine-ai-blog/context/naver-reading-format.md)를 읽는다. 기준서는 원본이며 같은 규칙을 별도로 복제하지 않는다.
 
 - 브라우저는 사용 가능한 `ego-browser` 스킬을 읽고 기존 작업 공간을 이어 쓴다.
-- 저장된 티스토리 원문 변환: `/Users/danny/Documents/PARA/Resource/seomachine-ai-blog/scripts/naver_format.py`
+- 저장된 티스토리 원문 변환: `~/Documents/PARA/Resource/seomachine-ai-blog/scripts/naver_format.py`
 - 네이버 편집과 검증: 같은 저장소의 `scripts/naver_transfer.mjs`
 - 고정 폭 줄바꿈 도구 `scripts/naver_word_wrap.mjs`는 사용자가 폭이 지나치게 좁다고 거부했으므로 사용하지 않는다.
 - 기존 이전 여부: `output/naver-migration-20260916/migration-register.csv`와 글별 `published.json`을 확인한다. 이전 기록을 새 글의 발행 승인으로 해석하지 않는다.
