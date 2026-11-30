@@ -1,6 +1,6 @@
 ---
 name: verification-planning
-description: Verification planning for non-trivial coding work. Use before implementing a feature, bug fix, refactor, cross-system change, or high-confidence behavior change that needs a credible project-specific evidence path, and when choosing the checks a delegated slice, a wave integration, or a release gate runs (check map).
+description: "Verification planning: decide which checks prove a change and where each one runs. Use before implementing a non-trivial feature, fix, refactor, or cross-system change, and whenever you choose a delegated slice's acceptance checks, the checks that run once after slices merge, or a release gate's checks (project check map, docs/check-map.md)."
 ---
 
 # Verification Planning
