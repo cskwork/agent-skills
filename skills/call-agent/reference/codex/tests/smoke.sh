@@ -7,12 +7,21 @@ FAIL=0
 note() { printf '[%s] %s\n' "$SKILL" "$*"; }
 fail() { printf '[%s] FAIL: %s\n' "$SKILL" "$*" >&2; FAIL=1; }
 
+# Offline regressions run even when the real CLI is not installed.
+SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+if python3 "$SCRIPT_DIR/tests/test-async.py"; then
+  note "L1e ok: async stall regression harness"
+else
+  fail "L1e: async stall regression harness"
+fi
+
 # L0 — binary present
 if command -v codex >/dev/null 2>&1; then
   V=$(codex --version 2>&1 | head -1)
   note "L0 ok: codex $V"
 else
   note "L0 skip: codex not on PATH — install to test"
+  [ "$FAIL" = 0 ] || exit "$FAIL"
   exit 3
 fi
 
@@ -29,7 +38,6 @@ else
   note "L1b warn: no ~/.codex/auth.json — run \`codex login\`"
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 for s in scripts/codex-imagegen.sh scripts/codex-review.sh scripts/codex-async.sh; do
   if bash -n "$SCRIPT_DIR/$s"; then
     note "L1c ok: $s syntax"
@@ -38,11 +46,23 @@ for s in scripts/codex-imagegen.sh scripts/codex-review.sh scripts/codex-async.s
   fi
 done
 
+# L1d — every codex exec/review call in the scripts closes stdin; an open pipe
+# makes codex wait for EOF forever ("Reading additional input from stdin...").
+OPEN=$(awk '/^[[:space:]]*#/ {next}
+  /^[[:space:]]*([$][{]TBIN[^ ]* )?codex (exec|review)/ {inv=1; buf=FILENAME":"FNR}
+  inv && /< ?\/dev\/null/ {inv=0}
+  inv && !/\\$/ {print buf; inv=0}' "$SCRIPT_DIR"/scripts/*.sh)
+if [ -z "$OPEN" ]; then
+  note "L1d ok: codex calls close stdin"
+else
+  fail "L1d: codex call without </dev/null at: $OPEN"
+fi
+
 # L2 — non-interactive round-trip
 if [ "${RUN_L2:-0}" = "1" ]; then
   OUTFILE=$(mktemp -t codex-smoke-XXXXXX)
   if codex exec --sandbox read-only --skip-git-repo-check \
-       -o "$OUTFILE" "Reply with exactly: OK" >/dev/null 2>&1; then
+       -o "$OUTFILE" "Reply with exactly: OK" </dev/null >/dev/null 2>&1; then
     if grep -qi 'ok' "$OUTFILE"; then
       note "L2 ok: round-trip"
     else

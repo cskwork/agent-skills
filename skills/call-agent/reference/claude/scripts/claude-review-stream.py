@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import codecs
 import json
 import os
 import select
@@ -123,6 +124,7 @@ def append_events(buffer: str, final_event: dict[str, Any] | None) -> tuple[str,
 
 def run_review(workspace: Path, instructions: str, diff: str) -> int:
     timeout_seconds = env_int("CLAUDE_REVIEW_TIMEOUT_SECONDS", 180, 1)
+    idle_seconds = env_int("CLAUDE_REVIEW_IDLE_SECONDS", 120, 1)
     max_budget = env_float("CLAUDE_REVIEW_MAX_BUDGET_USD", 1.0, 0.01)
     prompt = f"""Review instructions:\n{instructions}\n\nTrusted git diff:\n{diff}"""
     command = [
@@ -134,7 +136,7 @@ def run_review(workspace: Path, instructions: str, diff: str) -> int:
         "--model",
         os.environ.get("CLAUDE_REVIEW_MODEL") or os.environ.get("CLAUDE_MODEL") or "opus",
         "--effort",
-        os.environ.get("CLAUDE_REVIEW_EFFORT", "high"),
+        os.environ.get("CLAUDE_REVIEW_EFFORT") or os.environ.get("CLAUDE_EFFORT") or "medium",
         "--permission-mode",
         "dontAsk",
         "--strict-mcp-config",
@@ -152,6 +154,7 @@ def run_review(workspace: Path, instructions: str, diff: str) -> int:
         str(workspace),
         "--append-system-prompt",
         SYSTEM_PROMPT,
+        "--",
         prompt,
     ]
     environment = {key: value for key, value in os.environ.items() if key != "CLAUDECODE"}
@@ -159,40 +162,54 @@ def run_review(workspace: Path, instructions: str, diff: str) -> int:
         command,
         cwd=workspace,
         env=environment,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         start_new_session=True,
     )
     assert process.stdout is not None
 
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     buffer = ""
     final_event: dict[str, Any] | None = None
-    deadline = time.monotonic() + timeout_seconds
+    now = time.monotonic()
+    deadline = now + timeout_seconds
+    last_activity = now
     timed_out = False
+    stalled = False
 
     try:
         while True:
-            if time.monotonic() >= deadline and process.poll() is None:
+            now = time.monotonic()
+            if now >= deadline and process.poll() is None:
                 timed_out = True
                 print(f"[claude-review] timeout after {timeout_seconds}s", file=sys.stderr, flush=True)
+                terminate(process)
+            elif (now - last_activity) >= idle_seconds and process.poll() is None:
+                stalled = True
+                print(f"[claude-review] stalled idle={int(now - last_activity)}s", file=sys.stderr, flush=True)
                 terminate(process)
 
             ready, _, _ = select.select([process.stdout], [], [], 0.25)
             if ready:
                 chunk = os.read(process.stdout.fileno(), 8192)
                 if chunk:
-                    buffer += chunk.decode("utf-8", errors="replace")
+                    last_activity = time.monotonic()
+                    buffer += decoder.decode(chunk, final=False)
                     buffer, final_event = append_events(buffer, final_event)
 
             if process.poll() is not None:
-                remainder = process.stdout.read().decode("utf-8", errors="replace")
-                buffer, final_event = append_events(buffer + remainder + "\n", final_event)
+                remainder = process.stdout.read()
+                buffer += decoder.decode(remainder, final=True)
+                buffer, final_event = append_events(buffer + "\n", final_event)
                 break
     finally:
         terminate(process)
 
     if timed_out:
         return 124
+    if stalled:
+        return 3
     if process.returncode != 0:
         print(f"[claude-review] Claude exited with status {process.returncode}", file=sys.stderr)
         return 1

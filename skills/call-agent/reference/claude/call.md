@@ -12,7 +12,7 @@ planning, or deep review.
    - Planning over a very large codebase that benefits from Claude's
      1M-token context window
    - A plan-mode (guaranteed read-only) architecture pass
-   - A deep code review (`--effort high`) for a second opinion
+   - A deep code review (`CLAUDE_REVIEW_EFFORT=high`) for a second opinion
 
 Route implementation only when the user explicitly asks for Claude; otherwise the host
 handles routine edits.
@@ -39,11 +39,18 @@ cannot initialize its Bash session. It uses a small model call and may incur a s
 
 ```bash
 ./scripts/claude-implement.sh "<TASK DESCRIPTION>"
+./scripts/claude-implement.sh --prompt-file /path/to/brief.md
+./scripts/claude-implement.sh - < /path/to/brief.md
 ```
 
-The wrapper runs both preflights, then gives Claude normal `acceptEdits` permissions in
-the current workspace. It does not commit, push, or deploy unless the task explicitly
-requests that action.
+The wrapper runs both preflights, clears `CLAUDECODE`, closes stdin on `claude`, and gives Claude normal `acceptEdits` permissions in the current workspace while streaming tool progress to stderr. It does not commit, push, or deploy unless the task explicitly requests that action.
+
+Tune execution without weakening permissions:
+- `CLAUDE_MODEL` (default `opus`, e.g. `claude-opus-5-5`)
+- `CLAUDE_IMPLEMENT_EFFORT` -> `CLAUDE_EFFORT` -> `medium`
+- `CLAUDE_ADD_DIRS` (colon-separated extra `--add-dir` paths)
+- `CLAUDE_SKIP_MCP=1` (adds `--strict-mcp-config` and skips MCP discovery when a broken MCP server blocks startup)
+- `CLAUDE_IMPLEMENT_TIMEOUT_SECONDS` (default `600`, exits `124`) / `CLAUDE_IMPLEMENT_IDLE_SECONDS` (default `180`, exits `3` on silent stall)
 
 ## MCP permissions
 
@@ -72,25 +79,13 @@ standard permission checks enabled.
 
 ```bash
 ./scripts/claude-plan.sh "<TASK DESCRIPTION>"
+./scripts/claude-plan.sh --prompt-file /path/to/brief.md
 ```
 
-Underlying call:
-
-```bash
-claude -p --print \
-  --model opus --effort high \
-  --permission-mode dontAsk \
-  --tools Read,Grep,Glob \
-  "${CLAUDE_ALLOWED_TOOLS_ARGS[@]+"${CLAUDE_ALLOWED_TOOLS_ARGS[@]}"}" \
-  --output-format json \
-  --no-session-persistence \
-  --add-dir "$PWD" \
-  --append-system-prompt "You are a planner. Produce an actionable plan with numbered steps, risks, and acceptance criteria. Do not modify files." \
-  "$PROMPT"
-```
-
-Parse `.result` for the plan text; `.total_cost_usd` and `.session_id`
-for accounting.
+Underlying call streams `--verbose --output-format stream-json --include-partial-messages`
+with `CLAUDE_PLAN_EFFORT` -> `CLAUDE_EFFORT` -> `medium`, `--permission-mode dontAsk`,
+`--tools Read,Grep,Glob`, `< /dev/null`, and bounded timeout/stall detection
+(`CLAUDE_PLAN_TIMEOUT_SECONDS` default `300`, `CLAUDE_PLAN_IDLE_SECONDS` default `120`).
 
 ## Code review (read-only, diff-aware, bounded)
 
@@ -108,7 +103,7 @@ Underlying call:
 ```bash
 claude -p --print \
   --verbose --safe-mode \
-  --model opus --effort high \
+  --model opus --effort medium \
   --permission-mode dontAsk \
   --strict-mcp-config \
   --tools Read,Grep,Glob \
@@ -118,11 +113,14 @@ claude -p --print \
   --no-session-persistence \
   --add-dir "$PWD" \
   --append-system-prompt "You are a strict code reviewer. Find correctness, security, and design bugs in the diff. Cite file:line." \
-  "$PROMPT"
+  -- "$PROMPT"
 ```
 
 Tune a slow review without changing its permission scope with
-`CLAUDE_REVIEW_TIMEOUT_SECONDS`, `CLAUDE_REVIEW_MAX_BUDGET_USD`, or
+`CLAUDE_REVIEW_EFFORT` (or `CLAUDE_EFFORT`, default `medium`),
+`CLAUDE_REVIEW_TIMEOUT_SECONDS` (default `180`, exit `124`),
+`CLAUDE_REVIEW_IDLE_SECONDS` (default `120`, exit `3`),
+`CLAUDE_REVIEW_MAX_BUDGET_USD`, or
 `CLAUDE_REVIEW_MAX_DIFF_BYTES`. The last setting rejects an oversized diff instead of
 silently truncating it.
 
@@ -144,13 +142,15 @@ contains the review text, session ID, and cost:
 The runner surfaces `.result` as Markdown on stdout and logs the session ID and cost on
 stderr. Intermediate JSONL remains internal except for concise tool-progress messages.
 
-## Model selection
+## Model and effort selection
 
-All claude wrappers default to `--model opus`. Set `CLAUDE_MODEL` to any alias
-(`sonnet`, `haiku`, `fable`, `opus`) or a full model name to override plan and
-implement. Review resolves `CLAUDE_REVIEW_MODEL` first, then `CLAUDE_MODEL`,
-then `opus`. The shell preflight probe pins a cheap model; override with
-`CLAUDE_PROBE_MODEL` if the `haiku` alias ever changes.
+All claude wrappers default to `--model opus` and `--effort medium`. Set `CLAUDE_MODEL`
+to any alias (`sonnet`, `haiku`, `opus`) or a full model name (e.g. `claude-opus-5-5`)
+to override plan and implement; review resolves `CLAUDE_REVIEW_MODEL` first, then
+`CLAUDE_MODEL`, then `opus`. Override effort via `CLAUDE_EFFORT` or per-wrapper
+`CLAUDE_IMPLEMENT_EFFORT` / `CLAUDE_PLAN_EFFORT` / `CLAUDE_REVIEW_EFFORT`. The shell
+preflight probe pins a cheap model; override with `CLAUDE_PROBE_MODEL` if the `haiku`
+alias ever changes.
 
 ## Auth fallbacks
 

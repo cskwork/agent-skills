@@ -12,6 +12,8 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ERR_FILE="$(mktemp "${TMPDIR:-/tmp}/claude-shell-preflight.XXXXXX")"
 trap 'rm -f "$ERR_FILE"' EXIT
 
+unset CLAUDECODE
+
 OUT_JSON=$(claude -p --print \
   --safe-mode \
   --model "${CLAUDE_PROBE_MODEL:-haiku}" \
@@ -25,7 +27,7 @@ OUT_JSON=$(claude -p --print \
   --no-session-persistence \
   --add-dir "$PWD" \
   --system-prompt "Use Bash only as requested. After it succeeds, reply exactly SHELL_OK." \
-  "Run pwd with Bash." 2>"$ERR_FILE")
+  "Run pwd with Bash." < /dev/null 2>"$ERR_FILE")
 STATUS=$?
 
 if [ "$STATUS" -ne 0 ]; then

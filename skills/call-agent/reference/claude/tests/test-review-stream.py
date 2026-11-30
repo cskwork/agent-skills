@@ -58,6 +58,14 @@ class ClaudeReviewStreamTest(unittest.TestCase):
             executable.chmod(executable.stat().st_mode | stat.S_IXUSR)
 
         environment = os.environ.copy()
+        for key in (
+            "CLAUDE_MODEL",
+            "CLAUDE_REVIEW_MODEL",
+            "CLAUDE_EFFORT",
+            "CLAUDE_REVIEW_EFFORT",
+            "CLAUDE_REVIEW_IDLE_SECONDS",
+        ):
+            environment.pop(key, None)
         environment.update(
             {
                 "PATH": f"{bin_dir}{os.pathsep}{environment['PATH']}",
@@ -125,6 +133,22 @@ class ClaudeReviewStreamTest(unittest.TestCase):
                 _, temp_dir = self.invoke("success", extra_env=env)
                 args = json.loads((temp_dir / "claude-args.json").read_text(encoding="utf-8"))
                 self.assertEqual(expected, args[args.index("--model") + 1])
+
+    def test_effort_env_precedence_and_idle_stall(self) -> None:
+        for env, expected in (
+            ({"CLAUDE_REVIEW_EFFORT": "high", "CLAUDE_EFFORT": "low"}, "high"),
+            ({"CLAUDE_EFFORT": "low"}, "low"),
+            ({}, "medium"),
+        ):
+            with self.subTest(env=env or "unset"):
+                _, temp_dir = self.invoke("success", extra_env=env)
+                args = json.loads((temp_dir / "claude-args.json").read_text(encoding="utf-8"))
+                self.assertEqual(expected, args[args.index("--effort") + 1])
+
+        completed, _ = self.invoke("hang", timeout_seconds=10, extra_env={"CLAUDE_REVIEW_IDLE_SECONDS": "1"})
+        self.assertEqual(3, completed.returncode)
+        self.assertEqual("", completed.stdout)
+        self.assertIn("stalled idle=", completed.stderr)
 
 
 if __name__ == "__main__":

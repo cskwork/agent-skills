@@ -69,6 +69,9 @@ npx skills add cskwork/agent-skills -g -s my-skill -a claude-code codex opencode
 - Most-used skills that also ship in `cskwork/pi-setup` (Pi harness) — `sdlc-kit`, `verification-before-completion`,
   `call-agent`, `browser-qa`, `create-verification-skill`, `verify`, `impeccable`, `gpt-image-2`, `agent-browser` —
   are canonical **here**; Claude/Codex/OpenCode link to this repo, Pi still reads its own copy in pi-setup.
+- Exceptions: `call-agent` is canonical in [`cskwork/call-agent`](https://github.com/cskwork/call-agent) and
+  `verification-planning` in [`cskwork/skills`](https://github.com/cskwork/skills/tree/main/skills/engineering/verification-planning).
+  The copies here were last synced on 2026-12-01 (call-agent v0.4.2); edit them at their canonical home.
   Verification artifacts (`.verify/`, `.impeccable/`) are intentionally not included.
 
 ## 한국어
@@ -76,4 +79,4 @@ npx skills add cskwork/agent-skills -g -s my-skill -a claude-code codex opencode
 이 저장소가 개인 스킬의 원본입니다. 새 PC에서는 `gh auth login` 후 위의
 `npx skills add ...` 한 줄로 설치하고, 수정은 `~/.agents/sources/cskwork/agent-skills`에서
 커밋·푸시하며, 다른 PC에서는 `npx skills update -g`로 받습니다.
-업무용 스킬은 비공개 저장소 `agent-skills-private`에 있고, 그 설치 스크립트가 이 저장소도 함께 설치합니다.
+`call-agent`(원본 `cskwork/call-agent`)와 `verification-planning`(원본 `cskwork/skills`)은 여기 사본이므로 원본에서 고칩니다. 업무용 스킬은 비공개 저장소 `agent-skills-private`에 있고, 그 설치 스크립트가 이 저장소도 함께 설치합니다.

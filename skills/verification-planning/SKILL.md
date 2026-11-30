@@ -1,6 +1,6 @@
 ---
 name: verification-planning
-description: Verification planning for non-trivial coding work. Use before implementing a feature, bug fix, refactor, cross-system change, or high-confidence behavior change that needs a credible project-specific evidence path.
+description: Verification planning for non-trivial coding work. Use before implementing a feature, bug fix, refactor, cross-system change, or high-confidence behavior change that needs a credible project-specific evidence path, and when choosing the checks a delegated slice, a wave integration, or a release gate runs (check map).
 ---
 
 # Verification Planning
@@ -45,6 +45,31 @@ claims and important boundaries. Reuse evidence only while its relevant code,
 inputs, environment, and state remain valid. Required repository and release
 checks still apply; broaden or repeat verification only when a stated condition
 justifies it.
+
+### Check map
+
+A project with more than one check command keeps its budget in a **check map**,
+`docs/check-map.md`: one row per check with its kind (functional, timing, or
+mixed), cost, trigger paths, and tier (slice, integration, gate).
+
+- **No map yet:** draft one from the repository's test commands, CI files, and
+  scripts. Mark the rows you could not confirm, and show the draft to the owner
+  before a wave relies on it.
+- **Slice:** the acceptance checks are exactly what
+  `scripts/checkmap.py plan --tier slice --base <ref>` selects for the slice's
+  changes. Integration and gate rows stay with the orchestrator.
+- **Integration:** run `scripts/checkmap.py run --tier integration --base <wave
+  base>` once on the merged branch.
+- **Gate:** `--tier gate` runs every row.
+- **Failures:** each result is `functional`, `timing`, or `invalid-load`. Load
+  explains only a timing result, with the load recorded and a rerun. A
+  functional failure has a cause in the product or the check; find it.
+
+The format, the tier table, the verdict rules, and the script options are in
+[reference/check-map.md](reference/check-map.md).
+
+**Complete when:** every check the change will run is a map row selected for
+its tier, and every failure carries its verdict.
 
 ## 3. Create a verification affordance when needed
 
