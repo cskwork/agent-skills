@@ -1,0 +1,4 @@
+interface:
+  display_name: "장부 정리"
+  short_description: "은행 거래와 장부를 대조하거나 정리된 장부를 모바일 PDF로 만듭니다"
+  default_prompt: "$ledger-reconciliation 스킬로 이 장부를 요청한 기준일까지 은행 내역과 대조해 정리해 줘."

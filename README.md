@@ -7,6 +7,8 @@ This repo is the **source of truth**; `npx skills` projects it into each harness
 Domain-specific / work skills live in the private companion repo `cskwork/agent-skills-private`,
 whose installer also pulls this repo, so installing the private one gives you both.
 
+[장부 정리 스킬 · 설치 방법과 모바일 PDF 예시](https://cskwork.github.io/agent-skills/ledger-reconciliation/)
+
 ## Layout
 
 ```

@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>장부 정리 · ledger-reconciliation · agent-skills</title>
+<meta name="description" content="은행 앱이나 명세서에서 확인한 거래로 가계부를 대조하고, 정리한 장부를 네 쪽짜리 모바일 PDF로 내보내는 에이전트 스킬입니다.">
+<meta property="og:title" content="장부 정리 · ledger-reconciliation">
+<meta property="og:description" content="은행 거래로 가계부를 맞추고 네 쪽 모바일 PDF로 내보냅니다.">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='4' fill='%23ebe7dc'/%3E%3Ccircle cx='8' cy='8' r='2' fill='%235a564d'/%3E%3Ccircle cx='24' cy='8' r='2' fill='%235a564d'/%3E%3Ccircle cx='8' cy='24' r='2' fill='%235a564d'/%3E%3Ccircle cx='24' cy='24' r='2' fill='%235a564d'/%3E%3Crect x='13' y='6' width='6' height='20' rx='2' fill='%23151412'/%3E%3C/svg%3E">
+<style>
+@font-face{font-family:"Big Shoulders Display";src:url(../assets/fonts/BigShouldersDisplay.woff2) format("woff2");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Martian Mono";src:url(../assets/fonts/MartianMono.woff2) format("woff2");font-weight:100 800;font-display:swap}
+
+:root{
+  --board:#ebe7dc;--hole:#8a8577;--hole-rim:#d8d3c5;
+  --shadow:#151412;--ink:#1c1a17;--ink-2:#4a463f;
+  --red:#c0111f;--red-hi:#e23545;--red-lo:#7d0a13;
+  --lamp:#ffd166;--paper:#f7f4ea;--chest:#1b1918;
+  --cell:24px;
+  --ko:"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic","Nanum Gothic",system-ui,sans-serif;
+  --display:"Big Shoulders Display",var(--ko);
+  --mono:"Martian Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scrollbar-color:var(--red) #2a2825;scrollbar-width:thin}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{
+  margin:0;background:var(--board);color:var(--ink);
+  font-family:var(--ko);font-size:17px;line-height:1.6;word-break:keep-all;overflow-wrap:break-word;
+  -webkit-font-smoothing:antialiased;caret-color:var(--red);
+}
+::selection{background:var(--red);color:#fff}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:#2a2825}
+::-webkit-scrollbar-thumb{background:var(--red);border:2px solid #2a2825;border-radius:6px}
+:focus-visible{outline:3px solid var(--red);outline-offset:3px;border-radius:2px}
+.rail :focus-visible,.base :focus-visible,.copy:focus-visible{outline-color:var(--lamp)}
+a{color:inherit;text-underline-offset:.2em;text-decoration-thickness:1.5px}
+button{font:inherit;color:inherit}
+h1,h2,h3{margin:0;text-wrap:balance}
+code,.mono{font-family:var(--mono)}
+.skip{position:absolute;left:12px;top:-60px;z-index:50;background:var(--shadow);color:#fff;padding:8px 12px;border-radius:2px;font-size:.9rem}
+.skip:focus{top:12px}
+.visually-hidden{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* ---------- pegboard ground ---------- */
+.board{
+  position:relative;background-color:var(--board);
+  background-image:
+    radial-gradient(circle at calc(var(--cell)/2) calc(var(--cell)/2), var(--hole) 0 2.6px, var(--hole-rim) 2.8px 3.6px, transparent 4px),
+    radial-gradient(circle at calc(var(--cell)/2 - 1px) calc(var(--cell)/2 - 1px), rgba(255,255,255,.5) 0 3.3px, transparent 4.2px);
+  background-size:var(--cell) var(--cell);
+}
+.board::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(160deg,rgba(255,255,255,.35),rgba(255,255,255,0) 40%,rgba(40,35,25,.10) 100%)}
+.board > *{position:relative;z-index:1}
+.ko-plate{background:var(--board);padding:0 4px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+
+/* ---------- red steel rail ---------- */
+.rail{
+  position:sticky;top:0;z-index:20;color:#fff;
+  background:linear-gradient(180deg,var(--red-hi) 0,var(--red) 18%,#a60e1a 70%,var(--red-lo) 100%);
+  box-shadow:0 10px 24px -6px rgba(20,10,10,.55),inset 0 1px 0 rgba(255,255,255,.35),inset 0 -2px 0 rgba(0,0,0,.35);
+}
+.rail-in{max-width:1200px;margin:0 auto;padding:12px var(--cell);display:flex;align-items:center;justify-content:space-between;gap:12px var(--cell);flex-wrap:wrap}
+.brand{display:flex;align-items:baseline;gap:12px;text-decoration:none;flex-wrap:wrap}
+.brand b{font-family:var(--display);font-weight:900;font-size:1.9rem;line-height:1;letter-spacing:.01em;text-shadow:0 1px 0 #ff8a95,0 -1px 0 #5a0710}
+.brand span{font-size:.86rem;letter-spacing:.01em}
+.rail nav{display:flex;gap:18px;flex-wrap:wrap;font-size:.86rem}
+.rail nav a{text-decoration-color:rgba(255,255,255,.55)}
+.rail nav a:hover{text-decoration-color:#fff}
+
+/* ---------- hero ---------- */
+.hero{max-width:1200px;margin:0 auto;padding:calc(var(--cell)*2) var(--cell) calc(var(--cell)*2);
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(0,456px);gap:calc(var(--cell)*2);align-items:start}
+.hero-copy{display:grid;gap:var(--cell);padding-top:var(--cell)}
+h1{font-family:var(--ko);font-weight:800;font-size:clamp(1.45rem,7vw,3.25rem);line-height:1.22;letter-spacing:-.03em;color:var(--shadow)}
+h1 em{font-style:normal;color:var(--red)}
+.lede{margin:0;font-size:1.02rem;max-width:44ch;color:var(--ink)}
+.note-card{position:relative;background:linear-gradient(180deg,#f8f5eb,#ece7d6);padding:16px 20px 14px;
+  box-shadow:0 8px 18px -8px rgba(21,20,18,.5),0 0 0 1px rgba(21,20,18,.16)}
+.note-card.taped::before{content:"";position:absolute;top:-10px;left:50%;width:96px;height:22px;transform:translateX(-50%) rotate(-2deg);
+  background:rgba(255,255,255,.6);box-shadow:0 1px 2px rgba(0,0,0,.18);mix-blend-mode:multiply}
+
+/* engraved aluminium plate: the one lit element */
+.install{display:grid;gap:8px;max-width:620px}
+.install-label{font-size:.86rem;font-weight:700;color:var(--ink)}
+.plate{
+  position:relative;display:flex;align-items:center;gap:12px;
+  padding:12px 16px 12px 22px;border-radius:3px;
+  background:linear-gradient(180deg,#e9ebe9,#c9ccc9 55%,#d9dbd8);color:#1a1c1e;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.7),inset 0 -1px 0 rgba(0,0,0,.25),
+             0 4px 10px -2px rgba(0,0,0,.45),0 0 0 1px rgba(0,0,0,.25),
+             0 8px 34px 2px rgba(255,209,102,.55);
+}
+.plate::before,.plate::after{content:"";position:absolute;top:50%;width:8px;height:8px;border-radius:50%;transform:translateY(-50%);
+  background:radial-gradient(circle at 35% 35%,#fff,#9aa0a6 60%,#5a6067);box-shadow:0 1px 1px rgba(0,0,0,.5)}
+.plate::before{left:6px}.plate::after{right:5px}
+.plate code{flex:1 1 auto;min-width:0;font-size:.8rem;font-weight:600;letter-spacing:-.01em;line-height:1.5;
+  color:#1f2225;text-shadow:0 1px 0 rgba(255,255,255,.8);overflow-wrap:anywhere;word-break:normal;user-select:all}
+.plate .tok{white-space:nowrap}
+.copy{
+  flex:0 0 auto;appearance:none;border:0;cursor:pointer;border-radius:2px;min-height:36px;
+  padding:7px 12px;font-family:var(--ko);font-size:.82rem;font-weight:700;letter-spacing:.02em;
+  background:linear-gradient(180deg,#2b2e31,#151719);color:#fff;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 2px 4px rgba(0,0,0,.4);
+  transition:transform .12s cubic-bezier(.2,.8,.2,1),background .2s;
+}
+.copy:hover{background:linear-gradient(180deg,#3a3e42,#1d2022)}
+.copy:active{transform:translateY(1px)}
+.copy[data-state="done"]{background:linear-gradient(180deg,#ffe08a,var(--lamp));color:#1a1c1e}
+.status{min-height:1.5em;margin:0;font-size:.86rem;color:var(--ink)}
+.status:empty{min-height:0}
+.status[data-tone="warn"]{background:var(--paper);padding:6px 10px;box-shadow:0 0 0 1px rgba(21,20,18,.25)}
+.req{margin:0;font-size:.86rem;color:var(--ink-2)}
+.req,.status{max-width:60ch}
+
+.actions{display:flex;flex-wrap:wrap;gap:12px}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:10px 16px;border-radius:2px;
+  font-weight:700;font-size:.95rem;text-decoration:none;transition:background .2s,transform .12s cubic-bezier(.2,.8,.2,1)}
+.btn:active{transform:translateY(1px)}
+.btn svg{width:18px;height:18px;flex:0 0 auto}
+.btn-red{color:#fff;background:linear-gradient(180deg,#d0192a,var(--red) 30%,#9c0d18);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),inset 0 -2px 0 rgba(0,0,0,.35),0 4px 10px -4px rgba(20,10,10,.6)}
+.btn-red:hover{background:linear-gradient(180deg,#dc2335,#c81524 30%,#a8101c)}
+.btn-red:focus-visible{outline-color:var(--shadow)}
+.btn-line{color:var(--ink);background:var(--paper);box-shadow:inset 0 0 0 2px var(--shadow),0 4px 10px -6px rgba(21,20,18,.5)}
+.btn-line:hover{background:#fffdf6}
+
+/* ---------- ledger preview ---------- */
+.preview{margin:0;display:grid;gap:12px}
+.fiction{margin:0;display:flex;gap:10px;align-items:flex-start;background:var(--shadow);color:#fff;padding:10px 14px;border-radius:2px;font-size:.88rem;line-height:1.5}
+.fiction svg{width:18px;height:18px;flex:0 0 auto;margin-top:2px;color:var(--lamp)}
+.fiction strong{color:var(--lamp)}
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:0;padding:0;box-shadow:inset 0 0 0 2px var(--shadow);border-radius:2px;background:var(--paper)}
+.tabs[hidden]{display:none}
+.tabs button{appearance:none;border:0;background:transparent;cursor:pointer;min-height:44px;padding:6px 4px;
+  font-size:.8rem;font-weight:700;line-height:1.25;color:var(--ink);display:grid;place-items:center;text-align:center;gap:0}
+.tabs button + button{box-shadow:inset 2px 0 0 var(--shadow)}
+.tabs button .n{font-family:var(--display);font-weight:800;font-size:.95rem;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.tabs button:hover{background:#fffdf6}
+.tabs button[aria-selected="true"]{background:var(--shadow);color:#fff}
+.tabs button:focus-visible{outline-offset:-5px;outline-color:var(--red)}
+.tabs button[aria-selected="true"]:focus-visible{outline-color:var(--lamp)}
+.sheet{position:relative;background:var(--paper);padding:20px 18px 16px;
+  box-shadow:0 10px 30px -8px rgba(21,20,18,.5),0 0 0 1px rgba(21,20,18,.18)}
+.sheet::before,.sheet::after{content:"";position:absolute;top:-8px;width:18px;height:18px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#ff8f9a,var(--red) 55%,#6e0710);box-shadow:0 3px 5px rgba(0,0,0,.45)}
+.sheet::before{left:24px}.sheet::after{right:24px}
+.page-panel{margin:0}
+.page-panel[hidden]{display:none}
+.page-panel a.shot{display:block;border-radius:2px}
+.page-panel img{display:block;width:100%;max-width:540px;height:auto;margin:0 auto;background:#e3e6e2;
+  box-shadow:0 0 0 1px rgba(21,20,18,.2),0 3px 8px -4px rgba(21,20,18,.45);min-height:240px}
+.page-panel img.loaded{min-height:0}
+.page-panel figcaption{display:flex;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;margin-top:12px;font-size:.86rem;color:var(--ink)}
+.page-panel figcaption .num{font-family:var(--display);font-weight:800;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.page-panel figcaption a{color:var(--red);font-weight:700}
+.preview-foot{margin:0;font-size:.86rem;color:var(--ink);background:var(--paper);padding:8px 12px;box-shadow:0 0 0 1px rgba(21,20,18,.18)}
+.preview-foot a{color:var(--red);font-weight:700}
+
+/* ---------- workflow, prompt, requirements ---------- */
+.band{max-width:1200px;margin:0 auto;padding:0 var(--cell) calc(var(--cell)*2)}
+.paper{position:relative;background:var(--paper);padding:calc(var(--cell)*1.5) calc(var(--cell)*1.5) var(--cell);
+  box-shadow:0 10px 30px -8px rgba(21,20,18,.5),0 0 0 1px rgba(21,20,18,.18)}
+.paper + .paper{margin-top:calc(var(--cell)*2)}
+h2{font-family:var(--ko);font-weight:800;font-size:clamp(1.45rem,2.6vw,1.9rem);line-height:1.3;letter-spacing:-.02em;color:var(--shadow);margin-bottom:12px}
+.paper > p{margin:0 0 var(--cell);max-width:64ch;color:var(--ink-2)}
+.cols{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:calc(var(--cell)*2);align-items:start}
+.steps{list-style:none;margin:0;padding:0;counter-reset:step}
+.steps li{counter-increment:step;display:grid;grid-template-columns:48px minmax(0,1fr);gap:12px;padding:14px 0;border-top:2px solid var(--shadow)}
+.steps li:last-child{border-bottom:2px solid var(--shadow)}
+.steps li::before{content:counter(step);font-family:var(--display);font-weight:900;font-size:2rem;line-height:1;color:var(--red);font-variant-numeric:tabular-nums}
+.steps h3{font-size:1.06rem;font-weight:800;line-height:1.4;color:var(--shadow)}
+.steps p{margin:4px 0 0;font-size:.95rem;max-width:58ch;color:var(--ink-2)}
+.prompt-box{display:grid;gap:10px}
+.prompt-box h3{font-size:1.06rem;font-weight:800;color:var(--shadow)}
+.prompt-box > p{margin:0;font-size:.95rem;color:var(--ink-2)}
+.prompt-box > .prompt{margin:0;padding:16px 18px;background:var(--shadow);color:#fff;border-radius:2px;font-size:.98rem;line-height:1.7;max-width:46ch}
+.prompt-row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.list{margin:0;padding:0;list-style:none;display:grid;gap:12px}
+.list li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px;font-size:.95rem;color:var(--ink)}
+.list svg{width:20px;height:20px;margin-top:3px;color:var(--red)}
+.list li.no svg{color:var(--ink)}
+.list b{font-weight:800}
+.list code,.inline{font-family:var(--mono);font-size:.78rem;background:rgba(21,20,18,.08);color:var(--ink);padding:2px 6px;border-radius:2px;word-break:normal;overflow-wrap:anywhere}
+.list code.shell{display:block;margin-top:6px;background:var(--shadow);color:#fff;padding:8px 12px;border-radius:2px;font-family:var(--mono);font-size:.76rem;line-height:1.6;overflow-wrap:anywhere;word-break:normal}
+
+/* ---------- footer ---------- */
+.base{background:linear-gradient(180deg,#2a2725,var(--chest));color:#d9d3c5;font-size:.9rem}
+.base-in{max-width:1200px;margin:0 auto;padding:calc(var(--cell)*1.5) var(--cell);display:flex;justify-content:space-between;gap:12px var(--cell);flex-wrap:wrap;align-items:baseline}
+.base p{margin:0;max-width:64ch}
+.base a{color:#fff}
+.base nav{display:flex;gap:18px;flex-wrap:wrap}
+
+/* ---------- responsive ---------- */
+@media (min-width:961px){.hero-copy{position:sticky;top:96px}}
+@media (max-width:960px){
+  .hero{grid-template-columns:minmax(0,1fr);gap:calc(var(--cell)*1.5);padding-top:var(--cell)}
+  .hero-copy{padding-top:0}
+  .preview{max-width:456px;width:100%;margin:0 auto}
+  .cols{grid-template-columns:minmax(0,1fr);gap:calc(var(--cell)*1.5)}
+}
+@media (max-width:760px){
+  body{font-size:16px}
+  .rail{position:static}
+  .rail-in{padding:10px 12px}
+  .brand b{font-size:1.6rem}
+  .hero,.band{padding-left:12px;padding-right:12px}
+  .hero-copy{gap:18px}
+  .paper{padding:var(--cell) 16px 18px}
+  .base-in{padding-left:12px;padding-right:12px}
+}
+@media (max-width:420px){
+  .plate{flex-wrap:wrap;padding:10px 12px 10px 16px}
+  .plate::after{display:none}
+  .plate code{flex-basis:100%}
+  .copy{flex:1 1 auto}
+  .sheet{padding:18px 8px 12px}
+  .sheet::before{left:14px}.sheet::after{right:14px}
+  .tabs button{font-size:.74rem;padding:6px 2px}
+  .btn{flex:1 1 auto;justify-content:center}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <symbol id="i-doc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5 5L20 6.5"/></symbol>
+  <symbol id="i-no" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+</svg>
+
+<header class="rail">
+  <div class="rail-in">
+    <a class="brand" href="../"><b>agent-skills</b><span>장부 정리 · ledger-reconciliation</span></a>
+    <nav aria-label="외부 링크">
+      <a href="https://github.com/cskwork/agent-skills/releases/tag/ledger-reconciliation-v1.0.0">GitHub 릴리스 v1.0.0</a>
+      <a href="https://github.com/cskwork/agent-skills">저장소</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="board">
+  <section class="hero" aria-labelledby="title">
+    <div class="hero-copy">
+      <h1 id="title"><span class="ko-plate">은행 거래로 가계부를 맞추고</span><br><span class="ko-plate"><em>네 쪽짜리 모바일 PDF</em>로 내보냅니다</span></h1>
+
+      <div class="install">
+        <span class="install-label ko-plate" id="install-label">에이전트에 스킬 설치하기</span>
+        <div class="plate">
+          <code id="cmd" aria-labelledby="install-label"><span class="tok">npx</span> <span class="tok">skills</span> <span class="tok">add</span> <span class="tok">cskwork/agent-skills</span> <span class="tok">-s</span> <span class="tok">ledger-reconciliation</span></code>
+          <button class="copy" type="button" data-copy="#cmd" data-status="#cmd-status" aria-describedby="install-label">복사</button>
+        </div>
+        <p class="status" id="cmd-status" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="actions">
+        <a class="btn btn-red" href="example.pdf"><svg aria-hidden="true"><use href="#i-doc"/></svg>예시 PDF 보기 (4쪽)</a>
+        <a class="btn btn-line" href="https://github.com/cskwork/agent-skills/releases/tag/ledger-reconciliation-v1.0.0"><svg aria-hidden="true"><use href="#i-tag"/></svg>GitHub 릴리스 v1.0.0</a>
+      </div>
+
+      <div class="note-card taped">
+        <p class="lede">장부 정리는 Claude Code, Codex 같은 코딩 에이전트가 쓰는 스킬입니다. 은행 앱이나 명세서에서 확인한 거래와 잔액을 기준일에 맞춰 기존 가계부와 대조합니다. 누락되거나 중복된 건을 정리해 반영한 뒤, 한 손으로 넘겨 읽는 네 쪽짜리 PDF를 만듭니다.</p>
+      </div>
+    </div>
+
+    <figure class="preview" aria-labelledby="preview-cap">
+      <p class="fiction" id="preview-cap"><svg aria-hidden="true"><use href="#i-info"/></svg><span><strong>가상 예시입니다.</strong> 예시 PDF의 계좌와 금액은 설명을 위해 만들었습니다.</span></p>
+      <div class="tabs" role="tablist" aria-label="예시 PDF 쪽 선택" hidden>
+        <button type="button" role="tab" id="tab-1" aria-controls="page-1" aria-selected="true"><span class="n">1</span>월 예산</button>
+        <button type="button" role="tab" id="tab-2" aria-controls="page-2" aria-selected="false" tabindex="-1"><span class="n">2</span>월 납입</button>
+        <button type="button" role="tab" id="tab-3" aria-controls="page-3" aria-selected="false" tabindex="-1"><span class="n">3</span>현금·예적금</button>
+        <button type="button" role="tab" id="tab-4" aria-controls="page-4" aria-selected="false" tabindex="-1"><span class="n">4</span>투자·보험·전세</button>
+      </div>
+      <div class="sheet">
+        <figure class="page-panel" id="page-1" role="tabpanel" aria-labelledby="tab-1">
+          <a class="shot" href="example-1.png"><img src="example-1.png" width="540" alt="가상 예시 장부 1쪽, 월 예산. 기준월, 실수령액, 고정 납입, 생활비 예산, 월 필요자금, 예상 잔액과 기록 자산의 금액·비중 분포 막대가 있습니다." fetchpriority="high" decoding="async"></a>
+          <figcaption><span><span class="num">1 / 4</span> 월 예산</span><a href="example-1.png">이 쪽 원본 크기로 보기</a></figcaption>
+        </figure>
+        <figure class="page-panel" id="page-2" role="tabpanel" aria-labelledby="tab-2">
+          <a class="shot" href="example-2.png"><img src="example-2.png" width="540" alt="가상 예시 장부 2쪽, 월 납입. 납입 중인 항목을 분류별 소계와 함께 보여 주고 납입일과 확정 여부를 구분합니다." loading="lazy" decoding="async"></a>
+          <figcaption><span><span class="num">2 / 4</span> 월 납입</span><a href="example-2.png">이 쪽 원본 크기로 보기</a></figcaption>
+        </figure>
+        <figure class="page-panel" id="page-3" role="tabpanel" aria-labelledby="tab-3">
+          <a class="shot" href="example-3.png"><img src="example-3.png" width="540" alt="가상 예시 장부 3쪽, 현금·예적금. 가용 자금에 포함하는 계좌와 기관·상품별 잔액, 만기, 확인일을 보여 줍니다." loading="lazy" decoding="async"></a>
+          <figcaption><span><span class="num">3 / 4</span> 현금·예적금</span><a href="example-3.png">이 쪽 원본 크기로 보기</a></figcaption>
+        </figure>
+        <figure class="page-panel" id="page-4" role="tabpanel" aria-labelledby="tab-4">
+          <a class="shot" href="example-4.png"><img src="example-4.png" width="540" alt="가상 예시 장부 4쪽, 투자·보험·전세. 펀드별 평가액과 월 보험료를 표시합니다. 보험료는 자산 합계에서 제외했고, 이 예시에는 전세보증금과 대출이 없습니다." loading="lazy" decoding="async"></a>
+          <figcaption><span><span class="num">4 / 4</span> 투자·보험·전세</span><a href="example-4.png">이 쪽 원본 크기로 보기</a></figcaption>
+        </figure>
+      </div>
+      <p class="preview-foot">미리보기는 PDF를 쪽별로 옮긴 이미지입니다. 상단 이동 탭과 북마크는 <a href="example.pdf">전체 PDF</a>에서 동작합니다.</p>
+    </figure>
+  </section>
+
+  <div class="band">
+    <section class="paper" aria-labelledby="how">
+      <h2 id="how">정리하는 순서</h2>
+      <p>에이전트는 사용자가 지정한 장부와 조회 권한이 있는 계좌에서 시작합니다. 확인한 범위와 확인하지 못한 범위를 끝까지 나눠서 기록합니다.</p>
+      <div class="cols">
+        <ol class="steps">
+          <li><div><h3>원본과 기준일 확인</h3><p>장부의 탭, 열 제목, 기존 기록과 수식을 읽어 실제 입력 위치를 정합니다. 계좌별 잔액 기준일과 지출 기록의 마지막 날짜를 따로 확인합니다.</p></div></li>
+          <li><div><h3>거래 대조</h3><p>거래 ID가 있으면 그것으로, 없으면 계좌, 날짜, 금액, 거래처로 기존 기록과 맞춥니다. 같은 거래를 여러 화면에서 읽었으면 한 번만 잡고, 모호한 건은 금액과 확인할 내용을 남깁니다.</p></div></li>
+          <li><div><h3>반영과 검증</h3><p>수정 직전의 값과 수식을 보관한 뒤 확인된 칸만 고칩니다. 원본을 다시 읽어 추가할 건수가 0인지 확인하고, 저장한 항목과 조회만 한 항목을 구분해 보고합니다.</p></div></li>
+          <li><div><h3>모바일 PDF 생성</h3><p>월 예산, 월 납입, 현금·예적금, 투자·보험·전세를 너비 360pt인 세로 네 쪽에 나눕니다. 만든 뒤에는 PDF의 금액과 비율을 원본과 다시 대조합니다.</p></div></li>
+        </ol>
+
+        <div class="prompt-box">
+          <h3>이렇게 요청해 보세요</h3>
+          <p>설치한 뒤 에이전트에게 장부 위치, 기준일, 원하는 결과를 함께 알려 주세요.</p>
+          <p class="prompt" id="prompt">ledger-reconciliation 스킬로 가계부 시트의 ‘4월 장부’ 탭을 4월 1일까지 은행 앱 거래내역과 대조해 정리해 줘. 누락과 중복은 확인한 건만 반영하고, 끝나면 네 쪽 모바일 PDF로 만들어 줘.</p>
+          <div class="prompt-row">
+            <button class="copy" type="button" data-copy="#prompt" data-status="#prompt-status">요청 문장 복사</button>
+          </div>
+          <p class="status" id="prompt-status" role="status" aria-live="polite"></p>
+        </div>
+      </div>
+    </section>
+
+    <section class="paper" aria-labelledby="needs">
+      <h2 id="needs">사용 환경</h2>
+      <div class="cols">
+        <ul class="list">
+          <li><svg aria-hidden="true"><use href="#i-check"/></svg><div><b>스킬 설치</b>에는 Node.js의 <code>npx</code>가 필요합니다.</div></li>
+          <li><svg aria-hidden="true"><use href="#i-check"/></svg><div><b>PDF 렌더러</b>는 <b>Python 3.9 이상</b>과 <b>ReportLab</b>이 있어야 실행됩니다. 스킬 폴더에서 아래 명령을 실행하고, 출력 폴더는 미리 만들어 두세요.
+            <code class="shell">python3 -m pip install reportlab<br>python3 scripts/mobile_pdf.py report.json mobile.pdf</code></div></li>
+          <li><svg aria-hidden="true"><use href="#i-check"/></svg><div><b>한글 글꼴</b>은 나눔고딕(SIL OFL)이 스킬에 들어 있어 따로 설치하지 않아도 됩니다.</div></li>
+        </ul>
+        <ul class="list">
+          <li class="no"><svg aria-hidden="true"><use href="#i-no"/></svg><div>이미 정리한 장부의 PDF만 필요하면 원본 장부를 지정하세요. 은행 앱으로 거래를 대조할 때는 연결된 기기에서 직접 인증합니다.</div></li>
+          <li class="no"><svg aria-hidden="true"><use href="#i-no"/></svg><div>공유하는 보고서에 인증 정보와 전체 계좌번호를 넣지 않습니다.</div></li>
+        </ul>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer class="base">
+  <div class="base-in">
+    <p>장부 정리는 cskwork의 개인 스킬 모음 agent-skills에 들어 있습니다.</p>
+    <nav aria-label="바닥글 링크">
+      <a href="../">agent-skills 전체 보기</a>
+      <a href="https://github.com/cskwork/agent-skills/blob/main/skills/ledger-reconciliation/SKILL.md">SKILL.md</a>
+      <a href="https://github.com/cskwork/agent-skills/releases/tag/ledger-reconciliation-v1.0.0">릴리스 v1.0.0</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+(function(){
+  // copy: report success only when the browser confirms it, otherwise select the text for manual copy
+  function select(el){var r=document.createRange();r.selectNodeContents(el);var s=getSelection();s.removeAllRanges();s.addRange(r);}
+  function legacy(el){select(el);try{return document.execCommand('copy');}catch(e){return false;}}
+  document.querySelectorAll('.copy').forEach(function(b){
+    var label=b.textContent;var timer;
+    b.addEventListener('click',function(){
+      var el=document.querySelector(b.getAttribute('data-copy'));
+      var status=document.querySelector(b.getAttribute('data-status'));
+      var text=el.textContent.trim();
+      function ok(){
+        clearTimeout(timer);
+        b.textContent='복사했습니다';b.setAttribute('data-state','done');
+        status.removeAttribute('data-tone');status.textContent='클립보드에 복사했습니다. 붙여 넣어 사용하세요.';
+        timer=setTimeout(function(){b.textContent=label;b.removeAttribute('data-state');status.textContent='';},2400);
+      }
+      function fail(){
+        clearTimeout(timer);
+        b.textContent=label;b.removeAttribute('data-state');
+        select(el);
+        status.setAttribute('data-tone','warn');
+        status.textContent='브라우저가 자동 복사를 막았습니다. 텍스트를 선택해 두었으니 Ctrl+C(Mac은 ⌘C)로 직접 복사하세요.';
+      }
+      if(navigator.clipboard&&window.isSecureContext){
+        navigator.clipboard.writeText(text).then(ok,function(){legacy(el)?ok():fail();});
+      }else{legacy(el)?ok():fail();}
+    });
+  });
+
+  // ledger page tabs (without script, all four pages stay visible in order)
+  var list=document.querySelector('.tabs');
+  var tabs=[].slice.call(list.querySelectorAll('[role="tab"]'));
+  var panels=tabs.map(function(t){return document.getElementById(t.getAttribute('aria-controls'));});
+  list.hidden=false;
+  function pick(i,focus){
+    tabs.forEach(function(t,j){
+      var on=i===j;
+      t.setAttribute('aria-selected',on?'true':'false');
+      t.tabIndex=on?0:-1;
+      panels[j].hidden=!on;
+    });
+    if(focus)tabs[i].focus();
+  }
+  tabs.forEach(function(t,i){
+    t.addEventListener('click',function(){pick(i,false);});
+    t.addEventListener('keydown',function(e){
+      var n=tabs.length,k=e.key,to=null;
+      if(k==='ArrowRight')to=(i+1)%n;else if(k==='ArrowLeft')to=(i-1+n)%n;else if(k==='Home')to=0;else if(k==='End')to=n-1;
+      if(to!==null){e.preventDefault();pick(to,true);}
+    });
+  });
+  panels.forEach(function(p){
+    var img=p.querySelector('img');
+    var mark=function(){img.classList.add('loaded');};
+    if(img.complete&&img.naturalWidth)mark();else img.addEventListener('load',mark);
+  });
+  pick(0,false);
+})();
+</script>
+</body>
+</html>
